@@ -1,0 +1,23 @@
+[
+  {
+    "event": "confirm_ready",
+    "message": "Confirm the JB/test target is the only phone you will handle."
+  },
+  {
+    "event": "unplug_replug_target",
+    "message": "Unplug and replug only the JB/test target cable."
+  },
+  {
+    "event": "press_button_sequence",
+    "message": "Follow the DFU button sequence for only the JB/test target.",
+    "sequence": ["hold side + volume down", "release side", "keep holding volume down"]
+  },
+  {
+    "event": "waiting_for_device",
+    "message": "Waiting for the JB/test target to reappear."
+  },
+  {
+    "event": "progress",
+    "message": "Placeholder plan complete. Add explicit commands only after safety review."
+  }
+]
