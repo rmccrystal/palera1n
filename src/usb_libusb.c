@@ -184,6 +184,11 @@ int wait_for_pongo(void)
     libusb_hotplug_callback_handle hp[2];
     libusb_context* ctx = NULL;
 
+    if (palerain_target_enabled()) {
+        ERR("Targeted mode refuses to attach to PongoOS USB without a proven target identity");
+        return -1;
+    }
+
     int r = libusb_init(&ctx);
     if(r != LIBUSB_SUCCESS)
     {

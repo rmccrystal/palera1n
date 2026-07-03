@@ -89,6 +89,8 @@ Usage: palera1n [-DEhpvVdsSLRnPI] [-e boot arguments] [-k Pongo image] [-o overl
 	-i, --override-checkra1n <file>		Override checkra1n
 	-k, --override-pongo <file>		Override Pongo image
 	-K, --override-kpf <file>		Override kernel patchfinder
+	--udid <udid>				Target a normal-mode device by UDID
+	--ecid <hex_or_decimal>			Target a recovery/DFU device by ECID
 	-L, --jbinit-log-to-file		Make jbinit log to /cores/jbinit.log (can be read from sandbox while jailbroken)
 	-n, --exit-recovery			Exit recovery mode
 	-I, --device-info			Print info about the connected device

@@ -2,6 +2,8 @@ SRC = $(shell pwd)
 DEP = $(SRC)/dep_root
 STRIP = strip
 CC ?= cc
+CC_FOR_BUILD ?= cc
+CFLAGS_FOR_BUILD ?= -Wall -Wextra -std=c99 -pedantic-errors -O2
 CFLAGS += -isystem $(DEP)/include -I$(SRC)/include -I$(SRC) -D_XOPEN_SOURCE=500
 CFLAGS += -Wall -Wextra -Wno-unused-parameter -DPALERAIN_VERSION=\"2.1\" -DHAVE_LIBIMOBILEDEVICE
 CFLAGS += -Wno-unused-variable -I$(SRC)/src -std=c99 -pedantic-errors -D_C99_SOURCE -D_POSIX_C_SOURCE=200112L
@@ -75,12 +77,17 @@ export SRC DEP UNAME CC STRIP CFLAGS LDFLAGS LIBS SHELL TARGET_OS DEV_BUILD BUIL
 
 all: palera1n
 
+target-selftest:
+	$(CC_FOR_BUILD) $(CFLAGS_FOR_BUILD) -Iinclude tests/test_target.c src/target.c -o tests/target-selftest
+	./tests/target-selftest
+
 palera1n: download-deps
 	$(MAKE) -C src
 
 clean:
 	$(MAKE) -C src clean
 	$(MAKE) -C docs clean
+	rm -f tests/target-selftest
 
 download-deps:
 	$(MAKE) -C src $(patsubst %, resources/%, checkra1n-macos checkra1n-linux-arm64 checkra1n-linux-armel checkra1n-linux-x86 checkra1n-linux-x86_64 checkra1n-kpf-pongo ramdisk.dmg binpack.dmg Pongo.bin)
@@ -91,5 +98,4 @@ docs:
 distclean: clean
 	$(MAKE) -C src distclean
 
-.PHONY: all palera1n clean docs distclean
-
+.PHONY: all target-selftest palera1n clean docs distclean

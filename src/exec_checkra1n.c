@@ -41,6 +41,10 @@ int exec_checkra1n(void) {
 	LOG(LOG_INFO, "About to execute checkra1n");
 	int fd_checkra1n, fd_pongo, ret;
 	char* checkra1n_path = NULL;
+	if (palerain_target_enabled()) {
+		LOG(LOG_FATAL, "Targeted mode stops before spawning checkra1n; the embedded checkra1n/Pongo USB path is not target-safe yet");
+		return -1;
+	}
 #ifndef NO_CUSTOM_PONGO
 	if (pongo_path == NULL) {
 		pongo_path = malloc(strlen(tmpdir) + 20);

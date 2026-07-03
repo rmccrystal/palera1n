@@ -47,6 +47,8 @@ static struct option longopts[] = {
 	{"override-ramdisk", required_argument, NULL, 'r'},
 	{"override-kpf", required_argument, NULL, 'K'},
 	{"override-checkra1n", required_argument, NULL, 'i'},
+	{"udid", required_argument, NULL, palerain_option_case_udid},
+	{"ecid", required_argument, NULL, palerain_option_case_ecid},
 	{"reboot-device", no_argument, NULL, 'R'},
 	{"exit-recovery", no_argument, NULL, 'n'},
 	{"enter-recovery", no_argument, NULL, 'E'},
@@ -99,6 +101,8 @@ static int usage(int e, char* prog_name)
 #endif
 			"\t-h, --help\t\t\t\tShow this help\n"
 			"\t-i, --override-checkra1n <file>\t\tOverride checkra1n\n"
+			"\t--udid <udid>\t\t\t\tTarget a normal-mode device by UDID\n"
+			"\t--ecid <hex_or_decimal>\t\t\tTarget a recovery/DFU device by ECID\n"
 			"\t-k, --override-pongo <file>\t\tOverride Pongo image\n"
 			"\t-K, --override-kpf <file>\t\tOverride kernel patchfinder\n"
 #ifdef ROOTFUL
@@ -314,6 +318,18 @@ int optparse(int argc, char* argv[]) {
 		case palerain_option_case_cli:
 			palerain_flags |= palerain_option_cli;
 			break;
+		case palerain_option_case_udid:
+			if (palerain_target_set_udid(optarg) != 0) {
+				LOG(LOG_FATAL, "Invalid UDID target");
+				return -1;
+			}
+			break;
+		case palerain_option_case_ecid:
+			if (palerain_target_set_ecid(optarg) != 0) {
+				LOG(LOG_FATAL, "Invalid ECID target");
+				return -1;
+			}
+			break;
 #ifdef DEV_BUILD
 		case '1':
 			palerain_flags |= palerain_option_test1;
@@ -366,6 +382,13 @@ int optparse(int argc, char* argv[]) {
 	if ((palerain_flags & (palerain_option_tui)) && (palerain_flags & (palerain_option_cli))) {
 		LOG(LOG_FATAL, "cannot specify both --tui and --cli");
 		return -1;
+	}
+
+	if (palerain_target_enabled()) {
+		palerain_flags &= ~palerain_option_tui;
+		palerain_flags |= palerain_option_cli;
+		if (palerain_target.has_ecid)
+			LOG(LOG_VERBOSE, "Target ECID normalized to 0x%" PRIx64 " (%" PRIu64 ")", palerain_target.ecid, palerain_target.ecid);
 	}
 
 	if ((palerain_flags & (palerain_option_exit_recovery | palerain_option_enter_recovery | palerain_option_reboot_device | palerain_option_device_info | palerain_option_dfuhelper_only | palerain_option_pongo_exit | palerain_option_pongo_full)) > 0) {

@@ -211,6 +211,11 @@ int wait_for_pongo(void) {
     stuff_t stuff = {0};
     io_iterator_t found, lost;
 
+    if (palerain_target_enabled()) {
+        ERR("Targeted mode refuses to attach to PongoOS USB without a proven target identity");
+        return -1;
+    }
+
     void* cfdict_keys[3];
     void* cfdict_values[3];
 

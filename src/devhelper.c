@@ -111,6 +111,10 @@ int devinfo_cmd(devinfo_t *dev, const char *udid)
 	char *CPUArchitecture = NULL;
 	idevice_t device = NULL;
 	lockdownd_client_t lockdown = NULL;
+	if (palerain_target_enabled() && !palerain_target_matches_udid(udid)) {
+		LOG(LOG_ERROR, "Refusing to open non-target normal-mode device");
+		return -1;
+	}
 	if ((ret = idevice_new_with_options(&device, udid, IDEVICE_LOOKUP_USBMUX)) != IDEVICE_E_SUCCESS)
 	{
 		LOG(LOG_ERROR, "Error connecting to device: %d (%s)", ret, lockdownd_strerror(ret));
@@ -199,6 +203,10 @@ int devinfo_cmd(devinfo_t *dev, const char *udid)
 int enter_recovery_cmd(const char* udid) {
 	idevice_t device = NULL;
 	lockdownd_client_t lockdown = NULL;
+	if (palerain_target_enabled() && !palerain_target_matches_udid(udid)) {
+		LOG(LOG_ERROR, "Refusing to send non-target device to recovery");
+		return -1;
+	}
 	if (idevice_new(&device, udid) != IDEVICE_E_SUCCESS) {
 		LOG(LOG_ERROR, "Could not connect to device");
 		return -1;
@@ -231,6 +239,10 @@ int enter_recovery_cmd(const char* udid) {
 int reboot_cmd(const char* udid) {
 	idevice_t device = NULL;
 	lockdownd_client_t lockdown = NULL;
+	if (palerain_target_enabled() && !palerain_target_matches_udid(udid)) {
+		LOG(LOG_ERROR, "Refusing to reboot non-target device");
+		return -1;
+	}
 	if (idevice_new(&device, udid) != IDEVICE_E_SUCCESS) {
 		LOG(LOG_ERROR, "Could not connect to device");
 		return -1;
@@ -264,6 +276,10 @@ int passstat_cmd(unsigned char* status, const char* udid) {
 	plist_t status_node = NULL;
 	plist_t value_node = NULL;
 
+	if (palerain_target_enabled() && !palerain_target_matches_udid(udid)) {
+		LOG(LOG_ERROR, "Refusing to query passcode state for non-target device");
+		return -1;
+	}
 	if (idevice_new(&dev, udid) != IDEVICE_E_SUCCESS)
 	{
 		LOG(LOG_ERROR, "Error detecting device type");
@@ -346,6 +362,10 @@ int passstat_cmd(unsigned char* status, const char* udid) {
 
 int recvinfo_cmd(recvinfo_t* info, const uint64_t ecid) {
 	irecv_client_t client = NULL;
+	if (palerain_target_enabled() && !palerain_target_matches_ecid(ecid)) {
+		LOG(LOG_ERROR, "Refusing to open non-target recovery/DFU device");
+		return -1;
+	}
 	irecv_error_t err = irecv_open_with_ecid(&client, ecid);
 	if (err != IRECV_E_SUCCESS) goto err;
 	int mode = 0;
@@ -372,6 +392,10 @@ err:
 
 int autoboot_cmd(const uint64_t ecid) {
 	irecv_client_t client = NULL;
+	if (palerain_target_enabled() && !palerain_target_matches_ecid(ecid)) {
+		LOG(LOG_ERROR, "Refusing to set auto-boot on non-target device");
+		return -1;
+	}
 	irecv_error_t err = irecv_open_with_ecid(&client, ecid);
 	if (err != IRECV_E_SUCCESS) goto err;
 	err = irecv_setenv(client, "auto-boot", "true");
@@ -388,6 +412,10 @@ err:
 
 int exitrecv_cmd(const uint64_t ecid) {
 	irecv_client_t client = NULL;
+	if (palerain_target_enabled() && !palerain_target_matches_ecid(ecid)) {
+		LOG(LOG_ERROR, "Refusing to exit recovery on non-target device");
+		return -1;
+	}
 	irecv_error_t err = irecv_open_with_ecid(&client, ecid);
 	if (err != IRECV_E_SUCCESS) goto err;
 	err = irecv_setenv(client, "auto-boot", "true");

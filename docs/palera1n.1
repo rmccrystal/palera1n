@@ -16,6 +16,8 @@
 .Op Fl r Ar ramdisk file
 .Op Fl K Ar KPF file
 .Op Fl i Ar checkra1n file
+.Op Fl -udid Ar udid
+.Op Fl -ecid Ar hex_or_decimal
 .Op Fl -version
 .Op Fl -force-revert
 .Op Fl -override-libcheckra1nhelper Ar hook dylib
@@ -173,6 +175,14 @@ On Apple platforms this will disable the built-in checkra1n helper.
 A custom one may still be specified with
 .Fl -override-libcheckra1nhelper
 \[char46]
+.It Fl -udid Ar udid
+Target a normal-mode device by UDID. In targeted mode,
+.Nm
+will not open a normal-mode device unless its UDID matches this value.
+.It Fl -ecid Ar hex_or_decimal
+Target a recovery or DFU mode device by ECID. Hexadecimal values with a
+.Li 0x
+prefix and decimal values are accepted and normalized internally.
 .It Fl k , -override-pongo Ar pongo file
 Override PongoOS image. The raw image, named
 .Em Pongo.bin

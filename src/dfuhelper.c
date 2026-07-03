@@ -62,11 +62,30 @@ static void step(int time, int time2, char *text, bool (*cond)(uint64_t), uint64
 static int connected_normal_mode(const usbmuxd_device_info_t *usbmuxd_device) {
 	devinfo_t dev;
 	int ret;
+	if (palerain_target_enabled()) {
+		if (!palerain_target.has_udid) {
+			LOG(LOG_VERBOSE, "Ignoring normal-mode device because targeted normal-mode operations require --udid");
+			return 0;
+		}
+		if (!palerain_target_matches_udid(usbmuxd_device->udid)) {
+			LOG(LOG_VERBOSE, "Ignoring non-target normal-mode device");
+			return 0;
+		}
+	}
 	ret = devinfo_cmd(&dev, usbmuxd_device->udid);
 	if (ret != 0) {
 		LOG(LOG_ERROR, "Unable to get device information");
 		return 0;
 	}
+	if (palerain_target_note_normal_device(usbmuxd_device->udid, dev.ecid) != 0) {
+		LOG(LOG_FATAL, "Target UDID/ECID mismatch; refusing to operate on this device");
+		devinfo_free(&dev);
+		set_spin(0);
+		unsubscribe_cmd();
+		return -1;
+	}
+	if (palerain_target_enabled() && palerain_target.ecid_learned_from_udid)
+		LOG(LOG_VERBOSE, "Learned target ECID 0x%" PRIx64 " from target UDID", palerain_target.ecid);
 	if (strcmp(dev.CPUArchitecture, "arm64")) {
 		devinfo_free(&dev);
 		LOG(LOG_WARNING, "Ignoring non-arm64 device...");
@@ -141,6 +160,12 @@ static void* connected_recovery_mode(struct irecv_device_info* info) {
 	ecid = info->ecid;
 	bdid = info->bdid;
 	info = NULL;
+	if (palerain_target_enabled() && !palerain_target_matches_ecid(ecid)) {
+		LOG(LOG_FATAL, "Recovery-mode target identity changed; refusing to continue");
+		set_spin(0);
+		unsubscribe_cmd();
+		return NULL;
+	}
 	if (!cpid_is_arm64(cpid)) {
 		LOG(LOG_WARNING, "Ignoring non-arm64 device...");
 		return NULL;
@@ -224,6 +249,12 @@ static void* connected_recovery_mode(struct irecv_device_info* info) {
 }
 
 static void* connected_dfu_mode(struct irecv_device_info* info) {
+	if (palerain_target_enabled() && !palerain_target_matches_ecid(info->ecid)) {
+		LOG(LOG_FATAL, "DFU target identity changed; refusing to continue");
+		set_spin(0);
+		unsubscribe_cmd();
+		return NULL;
+	}
 	if (get_ecid_wait_for_dfu() == info->ecid) {
 		set_ecid_wait_for_dfu(0);
 		puts("");
@@ -248,6 +279,15 @@ static void device_event_cb(const usbmuxd_event_t *event, void* userdata) {
 		if ((palerain_flags & palerain_option_exit_recovery)) {
 			break;
 		} else if ((palerain_flags & palerain_option_reboot_device)) {
+			if (palerain_target_enabled()) {
+				if (!palerain_target.has_udid) {
+					LOG(LOG_FATAL, "--reboot-device requires --udid in targeted mode");
+					set_spin(0);
+					unsubscribe_cmd();
+					pthread_exit(NULL);
+				}
+				if (!palerain_target_matches_udid(event->device.udid)) break;
+			}
 			int ret = reboot_cmd(event->device.udid);
 			if (!ret) {
 				LOG(LOG_INFO, "Restarted device");
@@ -271,6 +311,16 @@ static void irecv_device_event_cb(const irecv_device_event_t *event, void* userd
 	
 	switch(event->type) {
 		case IRECV_DEVICE_ADD:
+			if (palerain_target_enabled()) {
+				if (!palerain_target.has_ecid) {
+					LOG(LOG_VERBOSE, "Ignoring recovery/DFU device because target ECID is not known yet");
+					return;
+				}
+				if (!palerain_target_matches_ecid(event->device_info->ecid)) {
+					LOG(LOG_VERBOSE, "Ignoring non-target recovery/DFU device");
+					return;
+				}
+			}
 			if (event->mode == IRECV_K_RECOVERY_MODE_1 || 
 				event->mode == IRECV_K_RECOVERY_MODE_2 || 
 				event->mode == IRECV_K_RECOVERY_MODE_3 || 
