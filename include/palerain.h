@@ -209,6 +209,7 @@ boyermoore_horspool_memmem(const unsigned char* haystack, size_t hlen,
 
 usb_ret_t USBControlTransfer(usb_device_handle_t handle, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex, uint32_t wLength, void *data, uint32_t *wLenDone);
 const char *usb_strerror(usb_ret_t err);
+int usb_count_pongo_devices(size_t *count);
 int wait_for_pongo(void);
 int tui(void);
 int optparse(int argc, char* argv[]);

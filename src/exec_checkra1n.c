@@ -37,14 +37,32 @@ char* ext_checkra1n = NULL;
 
 #define tmpdir getenv("TMPDIR") == NULL ? "/tmp" : getenv("TMPDIR")
 
+static int check_targeted_checkra1n_gate(void)
+{
+	size_t visible_pongo_count = 0;
+	palerain_target_safety_state_t target_state;
+	palerain_target_gate_result_t gate;
+
+	if (!palerain_target_enabled()) return 0;
+	if (usb_count_pongo_devices(&visible_pongo_count) != 0) {
+		LOG(LOG_FATAL, "Unable to enumerate PongoOS USB devices before spawning checkra1n");
+		return -1;
+	}
+	target_state = palerain_target_get_safety_state();
+	gate = palerain_target_checkra1n_gate(&palerain_target, &target_state, visible_pongo_count);
+	if (gate != PALERAIN_TARGET_GATE_OK) {
+		LOG(LOG_FATAL, "Targeted mode refuses to spawn checkra1n: %s", palerain_target_gate_reason(gate));
+		return -1;
+	}
+	LOG(LOG_VERBOSE, "Targeted mode verified target ECID 0x%" PRIx64 " reached DFU before checkra1n", palerain_target.ecid);
+	return 0;
+}
+
 int exec_checkra1n(void) {
 	LOG(LOG_INFO, "About to execute checkra1n");
 	int fd_checkra1n, fd_pongo, ret;
 	char* checkra1n_path = NULL;
-	if (palerain_target_enabled()) {
-		LOG(LOG_FATAL, "Targeted mode stops before spawning checkra1n; the embedded checkra1n/Pongo USB path is not target-safe yet");
-		return -1;
-	}
+	if (check_targeted_checkra1n_gate() != 0) return -1;
 #ifndef NO_CUSTOM_PONGO
 	if (pongo_path == NULL) {
 		pongo_path = malloc(strlen(tmpdir) + 20);

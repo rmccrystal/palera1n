@@ -112,12 +112,80 @@ usb_ret_t USBBulkUpload(usb_device_handle_t handle, void *data, int len)
     return LIBUSB_SUCCESS;
 }
 
+int usb_count_pongo_devices(size_t *count)
+{
+    libusb_context *ctx = NULL;
+    libusb_device **list = NULL;
+    ssize_t sz;
+    int r;
+
+    if(count == NULL) return -1;
+    *count = 0;
+    r = libusb_init(&ctx);
+    if(r != LIBUSB_SUCCESS)
+    {
+        ERR("libusb_init: %s", libusb_error_name(r));
+        return -1;
+    }
+    sz = libusb_get_device_list(ctx, &list);
+    if(sz < 0)
+    {
+        ERR("libusb_get_device_list: %s", libusb_error_name((int)sz));
+        libusb_exit(ctx);
+        return -1;
+    }
+    for(ssize_t i = 0; i < sz; ++i)
+    {
+        struct libusb_device_descriptor desc;
+        r = libusb_get_device_descriptor(list[i], &desc);
+        if(r != LIBUSB_SUCCESS)
+        {
+            ERR("libusb_get_device_descriptor: %s", libusb_error_name(r));
+            continue;
+        }
+        if(desc.idVendor == PONGO_USB_VENDOR && desc.idProduct == PONGO_USB_PRODUCT)
+        {
+            (*count)++;
+        }
+    }
+    libusb_free_device_list(list, 1);
+    libusb_exit(ctx);
+    return 0;
+}
+
+static int targeted_pongo_attach_gate(void)
+{
+    size_t visible_pongo_count = 0;
+    palerain_target_safety_state_t target_state;
+    palerain_target_gate_result_t gate;
+
+    if(!palerain_target_enabled()) return LIBUSB_SUCCESS;
+    if(usb_count_pongo_devices(&visible_pongo_count) != 0)
+    {
+        ERR("Unable to enumerate PongoOS USB devices before targeted attach");
+        return LIBUSB_ERROR_OTHER;
+    }
+    target_state = palerain_target_get_safety_state();
+    gate = palerain_target_pongo_gate(&palerain_target, &target_state, visible_pongo_count);
+    if(gate != PALERAIN_TARGET_GATE_OK)
+    {
+        ERR("Targeted mode refuses PongoOS attach: %s", palerain_target_gate_reason(gate));
+        return LIBUSB_ERROR_ACCESS;
+    }
+    return LIBUSB_SUCCESS;
+}
+
 static int FoundDevice(libusb_context *ctx, libusb_device *dev, libusb_hotplug_event event, void *arg)
 {
     stuff_t *stuff = arg;
     if(stuff->handle)
     {
         return LIBUSB_SUCCESS;
+    }
+    int gate = targeted_pongo_attach_gate();
+    if(gate != LIBUSB_SUCCESS)
+    {
+        return gate;
     }
     LOG(LOG_VERBOSE, "PongoOS USB Device connected");
 
@@ -184,11 +252,6 @@ int wait_for_pongo(void)
     libusb_hotplug_callback_handle hp[2];
     libusb_context* ctx = NULL;
 
-    if (palerain_target_enabled()) {
-        ERR("Targeted mode refuses to attach to PongoOS USB without a proven target identity");
-        return -1;
-    }
-
     int r = libusb_init(&ctx);
     if(r != LIBUSB_SUCCESS)
     {
@@ -231,17 +294,55 @@ int wait_for_pongo(void)
 
         for(ssize_t i = 0; i < sz; ++i)
         {
-            struct libusb_device_descriptor desc;
+            struct libusb_device_descriptor desc = {0};
             r = libusb_get_device_descriptor(list[i], &desc);
             if(r != LIBUSB_SUCCESS)
             {
                 ERR("libusb_get_device_descriptor: %s", libusb_error_name(r));
-                // continue anyway
+                libusb_unref_device(list[i]);
+                continue;
             }
             if(desc.idVendor != PONGO_USB_VENDOR || desc.idProduct != PONGO_USB_PRODUCT)
             {
                 libusb_unref_device(list[i]);
                 continue;
+            }
+            if(palerain_target_enabled())
+            {
+                size_t visible_pongo_count = 0;
+                palerain_target_safety_state_t target_state;
+                palerain_target_gate_result_t gate;
+
+                for(ssize_t j = 0; j < sz; ++j)
+                {
+                    struct libusb_device_descriptor count_desc;
+                    int count_ret = libusb_get_device_descriptor(list[j], &count_desc);
+                    if(count_ret != LIBUSB_SUCCESS)
+                    {
+                        ERR("libusb_get_device_descriptor: %s", libusb_error_name(count_ret));
+                        continue;
+                    }
+                    if(count_desc.idVendor == PONGO_USB_VENDOR && count_desc.idProduct == PONGO_USB_PRODUCT)
+                    {
+                        visible_pongo_count++;
+                    }
+                }
+                target_state = palerain_target_get_safety_state();
+                gate = palerain_target_pongo_gate(&palerain_target, &target_state, visible_pongo_count);
+                if(gate == PALERAIN_TARGET_GATE_WAIT)
+                {
+                    for(ssize_t j = i; j < sz; ++j) libusb_unref_device(list[j]);
+                    libusb_free_device_list(list, 0);
+                    goto wait_again;
+                }
+                if(gate != PALERAIN_TARGET_GATE_OK)
+                {
+                    ERR("Targeted mode refuses PongoOS attach: %s", palerain_target_gate_reason(gate));
+                    for(ssize_t j = i; j < sz; ++j) libusb_unref_device(list[j]);
+                    libusb_free_device_list(list, 0);
+                    libusb_exit(ctx);
+                    return -1;
+                }
             }
             r = FoundDevice(ctx, list[i], LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED, &stuff);
             for (ssize_t j = i; j < sz; ++j) {
@@ -262,6 +363,7 @@ int wait_for_pongo(void)
         libusb_free_device_list(list, 0);
 
         if (done) goto end;
+wait_again:;
     }
 
     end:

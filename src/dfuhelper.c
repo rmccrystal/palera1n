@@ -255,6 +255,7 @@ static void* connected_dfu_mode(struct irecv_device_info* info) {
 		unsubscribe_cmd();
 		return NULL;
 	}
+	palerain_target_note_recovery_dfu_device(info->ecid, true);
 	if (get_ecid_wait_for_dfu() == info->ecid) {
 		set_ecid_wait_for_dfu(0);
 		puts("");
@@ -311,20 +312,30 @@ static void irecv_device_event_cb(const irecv_device_event_t *event, void* userd
 	
 	switch(event->type) {
 		case IRECV_DEVICE_ADD:
-			if (palerain_target_enabled()) {
-				if (!palerain_target.has_ecid) {
-					LOG(LOG_VERBOSE, "Ignoring recovery/DFU device because target ECID is not known yet");
-					return;
+			if (event->device_info == NULL) {
+				if (palerain_target_enabled()) {
+					LOG(LOG_FATAL, "Recovery/DFU device has no identity; refusing to continue in targeted mode");
+					set_spin(0);
+					unsubscribe_cmd();
 				}
-				if (!palerain_target_matches_ecid(event->device_info->ecid)) {
-					LOG(LOG_VERBOSE, "Ignoring non-target recovery/DFU device");
+				break;
+			}
+			bool is_recovery_mode =
+				event->mode == IRECV_K_RECOVERY_MODE_1 ||
+				event->mode == IRECV_K_RECOVERY_MODE_2 ||
+				event->mode == IRECV_K_RECOVERY_MODE_3 ||
+				event->mode == IRECV_K_RECOVERY_MODE_4;
+			bool is_dfu_mode = event->mode == IRECV_K_DFU_MODE;
+			if (palerain_target_enabled() && (is_recovery_mode || is_dfu_mode)) {
+				palerain_target_note_recovery_dfu_device(event->device_info->ecid, is_dfu_mode);
+				if (!palerain_target.has_ecid || !palerain_target_matches_ecid(event->device_info->ecid)) {
+					LOG(LOG_FATAL, "Non-target recovery/DFU device detected; refusing to continue in targeted mode");
+					set_spin(0);
+					unsubscribe_cmd();
 					return;
 				}
 			}
-			if (event->mode == IRECV_K_RECOVERY_MODE_1 || 
-				event->mode == IRECV_K_RECOVERY_MODE_2 || 
-				event->mode == IRECV_K_RECOVERY_MODE_3 || 
-				event->mode == IRECV_K_RECOVERY_MODE_4) {
+			if (is_recovery_mode) {
 				if (!(palerain_flags & palerain_option_device_info))
 					LOG(LOG_VERBOSE, "Recovery mode device %" PRIu64 " connected", event->device_info->ecid);
 				if ((palerain_flags & palerain_option_exit_recovery)) {
@@ -364,7 +375,7 @@ static void irecv_device_event_cb(const irecv_device_event_t *event, void* userd
 				if ((palerain_flags & palerain_option_enter_recovery) ||
 					(palerain_flags & palerain_option_reboot_device)) return;
 				pthread_create(&recovery_thread, NULL, (pthread_start_t)connected_recovery_mode, event->device_info);
-			} else if (event->mode == IRECV_K_DFU_MODE) {
+			} else if (is_dfu_mode) {
 				if (!(palerain_flags & palerain_option_device_info))
 					LOG(LOG_VERBOSE, "DFU mode device %" PRIu64 " connected", event->device_info->ecid);
 

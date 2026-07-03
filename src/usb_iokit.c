@@ -70,6 +70,80 @@ usb_ret_t USBBulkUpload(usb_device_handle_t handle, void *data, uint32_t len)
     return (*handle)->WritePipe(handle, 2, data, len);
 }
 
+static CFMutableDictionaryRef CreatePongoMatchingDictionary(void)
+{
+    SInt32 vendor = PONGO_USB_VENDOR;
+    SInt32 product = PONGO_USB_PRODUCT;
+    CFNumberRef vendor_ref = NULL;
+    CFNumberRef product_ref = NULL;
+    CFMutableDictionaryRef matching = CFDictionaryCreateMutable(kCFAllocatorDefault, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
+    if(!matching) return NULL;
+    vendor_ref = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &vendor);
+    product_ref = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &product);
+    if(!vendor_ref || !product_ref)
+    {
+        if(vendor_ref) CFRelease(vendor_ref);
+        if(product_ref) CFRelease(product_ref);
+        CFRelease(matching);
+        return NULL;
+    }
+    CFDictionarySetValue(matching, CFSTR("IOProviderClass"), CFSTR("IOUSBDevice"));
+    CFDictionarySetValue(matching, CFSTR("idVendor"), vendor_ref);
+    CFDictionarySetValue(matching, CFSTR("idProduct"), product_ref);
+    CFRelease(vendor_ref);
+    CFRelease(product_ref);
+    return matching;
+}
+
+int usb_count_pongo_devices(size_t *count)
+{
+    CFMutableDictionaryRef matching = NULL;
+    io_iterator_t iter = MACH_PORT_NULL;
+    io_service_t usbDev = MACH_PORT_NULL;
+    kern_return_t ret;
+
+    if(count == NULL) return -1;
+    *count = 0;
+    matching = CreatePongoMatchingDictionary();
+    if(!matching) return -1;
+    ret = IOServiceGetMatchingServices(kIOMasterPortDefault, matching, &iter);
+    if(ret != KERN_SUCCESS)
+    {
+        ERR("IOServiceGetMatchingServices: %s", mach_error_string(ret));
+        return -1;
+    }
+    while((usbDev = IOIteratorNext(iter)))
+    {
+        (*count)++;
+        IOObjectRelease(usbDev);
+    }
+    IOObjectRelease(iter);
+    return 0;
+}
+
+static bool targeted_pongo_attach_allowed(bool allow_wait)
+{
+    size_t visible_pongo_count = 0;
+    palerain_target_safety_state_t target_state;
+    palerain_target_gate_result_t gate;
+
+    if(!palerain_target_enabled()) return true;
+    if(usb_count_pongo_devices(&visible_pongo_count) != 0)
+    {
+        ERR("Unable to enumerate PongoOS USB devices before targeted attach");
+        set_spin(0);
+        return false;
+    }
+    target_state = palerain_target_get_safety_state();
+    gate = palerain_target_pongo_gate(&palerain_target, &target_state, visible_pongo_count);
+    if(gate == PALERAIN_TARGET_GATE_OK) return true;
+    if(allow_wait && gate == PALERAIN_TARGET_GATE_WAIT) return false;
+    ERR("Targeted mode refuses PongoOS attach: %s", palerain_target_gate_reason(gate));
+    set_spin(0);
+    return false;
+}
+
 static void FoundDevice(void *refCon, io_iterator_t it)
 {
     stuff_t *stuff = refCon;
@@ -85,6 +159,10 @@ static void FoundDevice(void *refCon, io_iterator_t it)
         if(ret != KERN_SUCCESS)
         {
             ERR("IORegistryEntryGetRegistryEntryID: %s", mach_error_string(ret));
+            goto next;
+        }
+        if(!targeted_pongo_attach_allowed(false))
+        {
             goto next;
         }
         SInt32 score = 0;
@@ -211,10 +289,8 @@ int wait_for_pongo(void) {
     stuff_t stuff = {0};
     io_iterator_t found, lost;
 
-    if (palerain_target_enabled()) {
-        ERR("Targeted mode refuses to attach to PongoOS USB without a proven target identity");
+    if(palerain_target_enabled() && !targeted_pongo_attach_allowed(true) && !get_spin())
         return -1;
-    }
 
     void* cfdict_keys[3];
     void* cfdict_values[3];

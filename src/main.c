@@ -83,6 +83,22 @@ static int build_checks(void) {
 	return 0;
 }
 
+static int targeted_preflight_checks(void)
+{
+	size_t visible_pongo_count = 0;
+
+	if (!palerain_target_enabled()) return 0;
+	if (usb_count_pongo_devices(&visible_pongo_count) != 0) {
+		LOG(LOG_FATAL, "Unable to enumerate PongoOS USB devices before targeted mode");
+		return -1;
+	}
+	if (visible_pongo_count != 0) {
+		LOG(LOG_FATAL, "Targeted mode refuses to start while PongoOS USB devices are already visible");
+		return -1;
+	}
+	return 0;
+}
+
 #ifdef TUI
 bool tui_started = false;
 #endif
@@ -106,10 +122,12 @@ static int palera1n(int argc, char *argv[], char *envp[]) {
 	
 	print_credits();
 	int ret = 0;
+	bool initial_pongo_started = false;
 	pthread_mutex_init(&log_mutex, NULL);
 	pthread_mutex_init(&spin_mutex, NULL);
 	pthread_mutex_init(&found_pongo_mutex, NULL);
 	pthread_mutex_init(&ecid_dfu_wait_mutex, NULL);
+	palerain_target_reset_safety_state();
 	if ((ret = build_checks())) return ret;
 	if ((ret = optparse(argc, argv))) goto cleanup;
 	if (!(palerain_flags & palerain_option_device_info) && (palerain_flags & palerain_option_palerain_version)) goto normal_exit;
@@ -139,8 +157,13 @@ static int palera1n(int argc, char *argv[], char *envp[]) {
 
 	if (getenv("USBMUXD_SOCKET_ADDRESS") == NULL && access("/var/run/usbmuxd", F_OK) != 0) 
 		LOG(LOG_WARNING, "/var/run/usbmuxd not found, normal mode device detection will not work.");
+
+	if ((ret = targeted_preflight_checks())) goto cleanup;
 	
-	pthread_create(&pongo_thread, NULL, pongo_helper, NULL);
+	if (!palerain_target_enabled()) {
+		pthread_create(&pongo_thread, NULL, pongo_helper, NULL);
+		initial_pongo_started = true;
+	}
 	pthread_create(&dfuhelper_thread, NULL, dfuhelper, NULL);
 	pthread_join(dfuhelper_thread, NULL);
 	set_spin(0);
@@ -151,8 +174,10 @@ static int palera1n(int argc, char *argv[], char *envp[]) {
 											  palerain_option_device_info)
 								 ) || device_has_booted)
 		goto normal_exit;
-	pthread_cancel(pongo_thread);
-	pthread_join(pongo_thread, NULL);
+	if (initial_pongo_started) {
+		pthread_cancel(pongo_thread);
+		pthread_join(pongo_thread, NULL);
+	}
 	if (exec_checkra1n()) goto cleanup;
 
 	if ((palerain_flags & (palerain_option_pongo_exit | palerain_option_demote)))
